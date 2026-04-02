@@ -2,8 +2,10 @@
 
 #include "Actors/KemWorldActors.h"
 #include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/WidgetInteractionComponent.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Core/KemRoomSubsystem.h"
 #include "Engine/Engine.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -27,6 +29,22 @@ AKemDesktopCharacter::AKemDesktopCharacter()
     CameraComponent->SetupAttachment(GetCapsuleComponent());
     CameraComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 64.0f));
     CameraComponent->bUsePawnControlRotation = true;
+
+    HeadMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeadMesh"));
+    HeadMeshComponent->SetupAttachment(GetCapsuleComponent());
+    HeadMeshComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 64.0f));
+    HeadMeshComponent->SetRelativeScale3D(FVector(0.25f));
+    HeadMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    HeadMeshComponent->SetGenerateOverlapEvents(false);
+    HeadMeshComponent->SetCastShadow(false);
+    HeadMeshComponent->SetOnlyOwnerSee(false);
+    HeadMeshComponent->SetOwnerNoSee(true);
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+    if (CubeMeshFinder.Succeeded())
+    {
+        HeadMeshComponent->SetStaticMesh(CubeMeshFinder.Object);
+    }
 
     WidgetInteraction = CreateDefaultSubobject<UWidgetInteractionComponent>(TEXT("WidgetInteraction"));
     WidgetInteraction->SetupAttachment(CameraComponent);

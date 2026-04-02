@@ -5,6 +5,7 @@
 #include "KemDesktopCharacter.generated.h"
 
 class UCameraComponent;
+class UStaticMeshComponent;
 class UWidgetInteractionComponent;
 class AKemLocalLectureScreenActor;
 class AKemSharedLectureScreenActor;
@@ -35,6 +36,9 @@ protected:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KemSUinVR")
     TObjectPtr<UWidgetInteractionComponent> WidgetInteraction;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KemSUinVR")
+    TObjectPtr<UStaticMeshComponent> HeadMeshComponent;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KemSUinVR|Desktop")
     float DesktopMoveSpeed = 700.0f;
