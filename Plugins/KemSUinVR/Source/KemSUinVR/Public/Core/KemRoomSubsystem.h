@@ -1,12 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Interfaces/OnlineSessionInterface.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Core/KemTypes.h"
 #include "KemRoomSubsystem.generated.h"
 
 class AKemClassroomStateActor;
+class UNetDriver;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKemRoomInfoChangedSignature, const FKemRoomInfo&, RoomInfo);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKemRoomOperationResultSignature, bool, bSuccess, const FString&, Message);
@@ -59,14 +61,22 @@ private:
     static const FName SessionName;
     static const FName RoomCodeKey;
     static const FName AuditoriumKey;
+    static const FName HostEndpointKey;
 
     void StartHostingAuditorium(const FKemAuditoriumDefinition& Auditorium);
     FString GenerateRoomCode(int32 CodeLength) const;
     FString SanitizeRoomCode(const FString& RoomCode) const;
+    FString BuildTravelUrl(const FString& ResolvedConnectString, const FString& AdvertisedHostEndpoint) const;
+    FString NormalizeEndpoint(const FString& Endpoint) const;
+    FString ResolveAdvertisedHostEndpoint() const;
+    int32 ScoreHostAddress(const FString& Address) const;
     void BroadcastRoomInfo();
     void BootstrapRoomAfterTravel(UWorld* World);
     void EnsureVoiceEnabledForLocalPlayer(UWorld* World) const;
     void HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
+    void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
+    void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
+    void ResetPendingJoinAttempt();
 
     void HandleCreateSessionComplete(FName InSessionName, bool bWasSuccessful);
     void HandleFindSessionsComplete(bool bWasSuccessful);
@@ -79,6 +89,10 @@ private:
     FKemRoomInfo CurrentRoomInfo;
     FKemRoomInfo PendingHostedRoomInfo;
     FString PendingJoinCode;
+    FString PendingJoinHostEndpoint;
+    FString PendingJoinMapPath;
+    FName PendingJoinAuditoriumId = NAME_None;
+    bool bAwaitingClientTravel = false;
     bool bAwaitingTravelBootstrap = false;
     bool bOperationInFlight = false;
 
@@ -89,6 +103,8 @@ private:
     FDelegateHandle JoinSessionHandle;
     FDelegateHandle DestroySessionHandle;
     FDelegateHandle PostWorldInitHandle;
+    FDelegateHandle TravelFailureHandle;
+    FDelegateHandle NetworkFailureHandle;
 
     TWeakObjectPtr<AKemClassroomStateActor> CachedClassroomState;
 };

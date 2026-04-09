@@ -403,12 +403,6 @@ void UKemHubMenuWidget::HandleJoinResult(bool bSuccess, const FString& Message)
     {
         StatusText->SetText(FText::FromString(Message));
     }
-
-    if (bSuccess)
-    {
-        MenuState = EKemHubMenuState::InRoom;
-        RebuildMenuState();
-    }
 }
 
 void UKemHubMenuWidget::HandleRoomInfoChanged(const FKemRoomInfo& RoomInfo)

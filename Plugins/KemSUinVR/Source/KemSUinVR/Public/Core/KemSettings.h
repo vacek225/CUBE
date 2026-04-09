@@ -22,6 +22,9 @@ public:
     UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Session")
     FString DefaultLectureUrl = TEXT("https://kemsu.ru");
 
+    UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Session", meta = (DisplayName = "Preferred Host Endpoint Override", ToolTip = "Optional IP or IP:Port to advertise to clients. Useful when LAN sessions are discovered over VPN adapters such as Radmin and the automatic host address is wrong."))
+    FString PreferredHostEndpointOverride;
+
     UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Session")
     TArray<FKemAuditoriumDefinition> Auditoriums;
 
