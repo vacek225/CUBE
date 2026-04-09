@@ -1,6 +1,6 @@
 import unreal
 
-OLD_MAP = "/Game/VRTemplate/Auditorium"
+OLD_MAP = "/Game/VRTemplate/Lobby"
 NEW_MAP = "/Game/VRTemplate/3_Block"
 
 SPAWN_TAG = "Kem_Auditorium_Spawn"
@@ -146,14 +146,14 @@ def rename_map_if_needed() -> None:
         return
 
     if not unreal.EditorAssetLibrary.does_asset_exist(OLD_MAP):
-        raise RuntimeError("Source map /Game/VRTemplate/Auditorium was not found.")
+        raise RuntimeError("Source map /Game/VRTemplate/Lobby was not found.")
 
     if unreal.EditorAssetLibrary.duplicate_asset(OLD_MAP, NEW_MAP):
-        log("Duplicated map Auditorium -> 3_Block.")
+        log("Duplicated map Lobby -> 3_Block.")
         return
 
     if unreal.EditorAssetLibrary.rename_asset(OLD_MAP, NEW_MAP):
-        log("Renamed map Auditorium -> 3_Block.")
+        log("Renamed map Lobby -> 3_Block.")
         return
 
     raise RuntimeError("Failed to create 3_Block from Auditorium.")
@@ -256,7 +256,7 @@ def main() -> None:
     hub_preview = ensure_actor(
         "Kem_3Block_HubPreview",
         hub_class,
-        make_vector(-180.0, 2062.0, 130.0),
+        make_vector(-180.0, 2062.0, 90.0),
         make_rotator(0.0, 0.0, 0.0),
         folder_stage,
     )

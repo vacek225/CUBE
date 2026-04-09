@@ -3,13 +3,16 @@
 #include "Actors/KemClassroomStateActor.h"
 #include "Actors/KemDesktopCharacter.h"
 #include "Actors/KemPlayerControlProxy.h"
+#include "Algo/Sort.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Core/KemRoomSubsystem.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerStart.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/Pawn.h"
 #include "IXRTrackingSystem.h"
@@ -380,8 +383,8 @@ AKemParticipantModeratorActor::AKemParticipantModeratorActor()
     bReplicates = false;
     bFaceLocalPlayer = false;
     WidgetComponent->SetWidgetClass(UKemParticipantModeratorWidget::StaticClass());
-    WidgetComponent->SetDrawSize(FVector2D(700.0f, 620.0f));
-    SetActorScale3D(FVector(0.06f));
+    WidgetComponent->SetDrawSize(FVector2D(780.0f, 700.0f));
+    SetActorScale3D(FVector(0.065f));
 }
 
 void AKemParticipantModeratorActor::Tick(float DeltaSeconds)
@@ -394,7 +397,7 @@ void AKemParticipantModeratorActor::Tick(float DeltaSeconds)
         return;
     }
 
-    SetActorLocation(ObservedPawn->GetActorLocation() + FVector(0.0f, 0.0f, 220.0f));
+    SetActorLocation(ObservedPawn->GetActorLocation() + FVector(0.0f, 0.0f, 70.0f));
 }
 
 void AKemParticipantModeratorActor::BindToParticipant(APawn* TargetPawn, const FKemParticipantInfo& ParticipantInfo)
@@ -477,7 +480,7 @@ void AKemHostModeratorManagerActor::Tick(float DeltaSeconds)
         {
             FActorSpawnParameters SpawnParameters;
             SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-            AKemParticipantModeratorActor* NewPanel = GetWorld()->SpawnActor<AKemParticipantModeratorActor>(Pawn->GetActorLocation() + FVector(0.0f, 0.0f, 220.0f), FRotator::ZeroRotator, SpawnParameters);
+            AKemParticipantModeratorActor* NewPanel = GetWorld()->SpawnActor<AKemParticipantModeratorActor>(Pawn->GetActorLocation() + FVector(0.0f, 0.0f, 70.0f), FRotator::ZeroRotator, SpawnParameters);
             if (NewPanel)
             {
                 NewPanel->BindToParticipant(Pawn, *Participant);
@@ -530,11 +533,58 @@ void AKemClassroomBootstrapActor::Tick(float DeltaSeconds)
             ProxyRefreshAccumulator = 0.0f;
             EnsurePlayerControlProxies();
         }
+
+        EnsureAuditoriumSpawnsAssigned();
     }
 
     EnsureLocalPlayerControlMode();
     TeleportLocalPawnToTaggedSpawnIfNeeded();
     EnsureLocalLayoutInitialized();
+}
+
+void AKemClassroomBootstrapActor::EnsureAuditoriumSpawnsAssigned()
+{
+    if (!HasAuthority() || !GetWorld())
+    {
+        return;
+    }
+
+    UKemRoomSubsystem* RoomSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKemRoomSubsystem>() : nullptr;
+    if (!RoomSubsystem || !RoomSubsystem->GetCurrentRoomInfo().bIsInRoom)
+    {
+        AppliedAuditoriumSpawns.Reset();
+        return;
+    }
+
+    for (auto It = AppliedAuditoriumSpawns.CreateIterator(); It; ++It)
+    {
+        if (!(*It).IsValid())
+        {
+            It.RemoveCurrent();
+        }
+    }
+
+    const TArray<FTransform> SpawnTransforms = CollectAuditoriumSpawnTransforms();
+
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        APlayerController* PlayerController = It->Get();
+        APawn* PlayerPawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+        if (!PlayerPawn || AppliedAuditoriumSpawns.Contains(PlayerPawn))
+        {
+            continue;
+        }
+
+        const int32 SpawnIndex = ResolveSpawnIndexForPawn(PlayerPawn);
+        const FTransform SpawnTransform = BuildAuditoriumSpawnTransform(SpawnIndex, SpawnTransforms);
+        PlayerPawn->SetActorLocationAndRotation(SpawnTransform.GetLocation(), SpawnTransform.Rotator());
+        AppliedAuditoriumSpawns.Add(PlayerPawn);
+
+        UE_LOG(LogTemp, Log, TEXT("KemSUinVR: Authority assigned auditorium spawn %d to pawn %s at %s."),
+            SpawnIndex,
+            *PlayerPawn->GetName(),
+            *SpawnTransform.GetLocation().ToCompactString());
+    }
 }
 
 void AKemClassroomBootstrapActor::TeleportLocalPawnToTaggedSpawnIfNeeded()
@@ -552,19 +602,14 @@ void AKemClassroomBootstrapActor::TeleportLocalPawnToTaggedSpawnIfNeeded()
         return;
     }
 
-    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-    {
-        AActor* Candidate = *It;
-        if (!Candidate || !Candidate->ActorHasTag(AuditoriumSpawnTag))
-        {
-            continue;
-        }
+    const int32 SpawnIndex = ResolveSpawnIndexForPawn(PlayerPawn);
+    const FTransform SpawnTransform = BuildAuditoriumSpawnTransform(SpawnIndex, CollectAuditoriumSpawnTransforms());
+    PlayerPawn->SetActorLocationAndRotation(SpawnTransform.GetLocation(), SpawnTransform.Rotator());
+    bLocalAuditoriumSpawnApplied = true;
 
-        PlayerPawn->SetActorLocationAndRotation(Candidate->GetActorLocation(), Candidate->GetActorRotation());
-        bLocalAuditoriumSpawnApplied = true;
-        UE_LOG(LogTemp, Log, TEXT("KemSUinVR: Local pawn teleported to tagged auditorium spawn: %s"), *AuditoriumSpawnTag.ToString());
-        return;
-    }
+    UE_LOG(LogTemp, Log, TEXT("KemSUinVR: Local pawn aligned to auditorium spawn %d at %s."),
+        SpawnIndex,
+        *SpawnTransform.GetLocation().ToCompactString());
 }
 
 void AKemClassroomBootstrapActor::EnsureLocalLayoutInitialized()
@@ -585,7 +630,6 @@ void AKemClassroomBootstrapActor::EnsureLocalLayoutInitialized()
     const FVector LayoutOrigin = PlayerPawn->GetActorLocation();
     const FRotator LayoutRotation(0.0f, PlayerController->GetControlRotation().Yaw, 0.0f);
 
-    SpawnIfMissing<AKemHubActor>(BuildLayoutTransform(LayoutOrigin, LayoutRotation, HubOffset));
     SpawnIfMissing<AKemRoomCodeDisplayActor>(BuildLayoutTransform(LayoutOrigin, LayoutRotation, RoomCodeOffset));
     SpawnIfMissing<AKemTeacherControlPanelActor>(BuildLayoutTransform(LayoutOrigin, LayoutRotation, TeacherPanelOffset));
     SpawnIfMissing<AKemBrowserDeskActor>(BuildLayoutTransform(LayoutOrigin, LayoutRotation, BrowserDeskOffset));
@@ -686,6 +730,131 @@ bool AKemClassroomBootstrapActor::ShouldUseDesktopFallback() const
     const bool bStereoRenderingActive = GEngine->IsStereoscopic3D();
     const bool bTrackedHMDPresent = GEngine->XRSystem->CountTrackedDevices(EXRTrackedDeviceType::HeadMountedDisplay) > 0;
     return !(bStereoRenderingActive && bTrackedHMDPresent);
+}
+
+int32 AKemClassroomBootstrapActor::ResolveSpawnIndexForPawn(const APawn* Pawn) const
+{
+    if (!Pawn || !GetWorld())
+    {
+        return 0;
+    }
+
+    const AGameStateBase* GameState = GetWorld()->GetGameState();
+    const APlayerState* TargetPlayerState = Pawn->GetPlayerState();
+    if (!GameState || !TargetPlayerState)
+    {
+        return 0;
+    }
+
+    TArray<APlayerState*> OrderedPlayerStates = GameState->PlayerArray;
+    Algo::SortBy(OrderedPlayerStates, [](const APlayerState* PlayerState)
+    {
+        return PlayerState ? PlayerState->GetPlayerId() : MAX_int32;
+    });
+
+    int32 SpawnIndex = 0;
+    for (const APlayerState* PlayerState : OrderedPlayerStates)
+    {
+        if (!PlayerState || !PlayerState->GetPawn())
+        {
+            continue;
+        }
+
+        if (PlayerState == TargetPlayerState)
+        {
+            return SpawnIndex;
+        }
+
+        ++SpawnIndex;
+    }
+
+    return 0;
+}
+
+TArray<FTransform> AKemClassroomBootstrapActor::CollectAuditoriumSpawnTransforms() const
+{
+    TArray<FTransform> SpawnTransforms;
+    if (!GetWorld())
+    {
+        return SpawnTransforms;
+    }
+
+    TArray<AActor*> TaggedSpawnActors;
+    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+    {
+        AActor* Candidate = *It;
+        if (Candidate && Candidate->ActorHasTag(AuditoriumSpawnTag))
+        {
+            TaggedSpawnActors.Add(Candidate);
+        }
+    }
+
+    Algo::SortBy(TaggedSpawnActors, [](const AActor* SpawnActor)
+    {
+        return SpawnActor ? SpawnActor->GetName() : FString();
+    });
+
+    for (const AActor* SpawnActor : TaggedSpawnActors)
+    {
+        SpawnTransforms.Add(SpawnActor->GetActorTransform());
+    }
+
+    if (SpawnTransforms.Num() > 0)
+    {
+        return SpawnTransforms;
+    }
+
+    TArray<APlayerStart*> PlayerStarts;
+    for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+    {
+        if (APlayerStart* PlayerStart = *It)
+        {
+            PlayerStarts.Add(PlayerStart);
+        }
+    }
+
+    Algo::SortBy(PlayerStarts, [](const APlayerStart* PlayerStart)
+    {
+        return PlayerStart ? PlayerStart->GetName() : FString();
+    });
+
+    for (const APlayerStart* PlayerStart : PlayerStarts)
+    {
+        SpawnTransforms.Add(PlayerStart->GetActorTransform());
+    }
+
+    if (SpawnTransforms.Num() == 0)
+    {
+        SpawnTransforms.Add(GetActorTransform());
+    }
+
+    return SpawnTransforms;
+}
+
+FTransform AKemClassroomBootstrapActor::BuildAuditoriumSpawnTransform(int32 SpawnIndex, const TArray<FTransform>& SpawnTransforms) const
+{
+    if (SpawnTransforms.Num() == 0)
+    {
+        return GetActorTransform();
+    }
+
+    const int32 SafeSpawnIndex = FMath::Max(0, SpawnIndex);
+    const FTransform& BaseTransform = SpawnTransforms[FMath::Min(SafeSpawnIndex, SpawnTransforms.Num() - 1)];
+
+    if (SafeSpawnIndex < SpawnTransforms.Num())
+    {
+        return BaseTransform;
+    }
+
+    const int32 OverflowIndex = SafeSpawnIndex - SpawnTransforms.Num() + 1;
+    const int32 PairIndex = (OverflowIndex + 1) / 2;
+    const float Direction = (OverflowIndex % 2 == 1) ? 1.0f : -1.0f;
+    const float LateralOffset = 140.0f * PairIndex * Direction;
+    const FVector Offset = BaseTransform.GetRotation().GetRightVector() * LateralOffset;
+
+    FTransform AdjustedTransform = BaseTransform;
+    AdjustedTransform.AddToTranslation(Offset);
+    return AdjustedTransform;
 }
 
 FTransform AKemClassroomBootstrapActor::BuildLayoutTransform(const FVector& LayoutOrigin, const FRotator& LayoutRotation, const FVector& RelativeOffset, float AdditionalYaw) const

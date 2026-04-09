@@ -139,8 +139,7 @@ void UKemRoomSubsystem::LeaveCurrentRoom()
     bAwaitingTravelBootstrap = false;
     BroadcastRoomInfo();
 
-    const UKemSUinVRSettings* Settings = GetDefault<UKemSUinVRSettings>();
-    const FString FallbackMap = Settings->Auditoriums.IsEmpty() ? TEXT("/Game/VRTemplate/VRTemplateMap") : Settings->Auditoriums[0].MapPath;
+    const FString FallbackMap = TEXT("/Game/VRTemplate/Lobby");
     if (UWorld* World = GetWorld())
     {
         UGameplayStatics::OpenLevel(World, FName(*FallbackMap));

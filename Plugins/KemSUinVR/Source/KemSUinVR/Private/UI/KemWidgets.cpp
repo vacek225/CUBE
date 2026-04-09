@@ -259,14 +259,31 @@ void UKemHubMenuWidget::RebuildMenuState()
             VBoxSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 14.0f));
         }
 
-        UUniformGridPanel* KeyboardGrid = WidgetTree->ConstructWidget<UUniformGridPanel>();
-        const FString KeyboardChars = TEXT("1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ");
-        for (int32 Index = 0; Index < KeyboardChars.Len(); ++Index)
+        if (UVerticalBoxSlot* VBoxSlot = ContentBox->AddChildToVerticalBox(CreateTextBlock(TEXT("1234567890 / QWERTY keyboard"), 18, FLinearColor(0.8f, 0.86f, 0.95f, 1.0f))))
         {
-            const FString KeyText = KeyboardChars.Mid(Index, 1);
-            UKemActionButton* KeyButton = CreateActionButton(KeyText, KeyText);
-            KeyButton->OnKemActionClicked.AddDynamic(this, &UKemHubMenuWidget::HandleKeyboardAction);
-            KeyboardGrid->AddChildToUniformGrid(KeyButton, Index / 6, Index % 6);
+            VBoxSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
+        }
+
+        UUniformGridPanel* KeyboardGrid = WidgetTree->ConstructWidget<UUniformGridPanel>();
+        const TArray<TPair<FString, int32>> KeyboardRows = {
+            {TEXT("1234567890"), 0},
+            {TEXT("QWERTYUIOP"), 0},
+            {TEXT("ASDFGHJKL"), 1},
+            {TEXT("ZXCVBNM"), 2}
+        };
+
+        int32 RowIndex = 0;
+        for (const TPair<FString, int32>& KeyboardRow : KeyboardRows)
+        {
+            for (int32 CharIndex = 0; CharIndex < KeyboardRow.Key.Len(); ++CharIndex)
+            {
+                const FString KeyText = KeyboardRow.Key.Mid(CharIndex, 1);
+                UKemActionButton* KeyButton = CreateActionButton(KeyText, KeyText);
+                KeyButton->OnKemActionClicked.AddDynamic(this, &UKemHubMenuWidget::HandleKeyboardAction);
+                KeyboardGrid->AddChildToUniformGrid(KeyButton, RowIndex, KeyboardRow.Value + CharIndex);
+            }
+
+            ++RowIndex;
         }
         if (UVerticalBoxSlot* VBoxSlot = ContentBox->AddChildToVerticalBox(KeyboardGrid))
         {
