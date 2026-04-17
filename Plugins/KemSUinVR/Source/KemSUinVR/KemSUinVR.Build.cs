@@ -25,7 +25,8 @@ public class KemSUinVR : ModuleRules
                 "GameplayTags",
                 "DeveloperSettings",
                 "WebBrowserWidget",
-                "HeadMountedDisplay"
+                "HeadMountedDisplay",
+                "EnhancedInput"
             });
 
         PrivateDependencyModuleNames.AddRange(

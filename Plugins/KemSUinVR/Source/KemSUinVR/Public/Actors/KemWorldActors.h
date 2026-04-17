@@ -14,6 +14,7 @@ class AKemPlayerControlProxy;
 class AKemLocalLectureScreenActor;
 class APlayerController;
 class APawn;
+class UKemVRWidgetInteractorComponent;
 
 UENUM(BlueprintType)
 enum class EKemScreenHandleType : uint8
@@ -222,10 +223,12 @@ private:
     void EnsureAuditoriumSpawnsAssigned();
     void EnsurePlayerControlProxies();
     void EnsureLocalPlayerControlMode();
+    void EnsureLocalVRWidgetInteractor();
     bool ShouldUseDesktopFallback() const;
     int32 ResolveSpawnIndexForPawn(const APawn* Pawn) const;
     TArray<FTransform> CollectAuditoriumSpawnTransforms() const;
-    FTransform BuildAuditoriumSpawnTransform(int32 SpawnIndex, const TArray<FTransform>& SpawnTransforms) const;
+    bool TryBuildMapSpecificAuditoriumSpawnTransform(const APawn* Pawn, int32 SpawnIndex, FTransform& OutTransform) const;
+    FTransform BuildAuditoriumSpawnTransform(const APawn* Pawn, int32 SpawnIndex, const TArray<FTransform>& SpawnTransforms) const;
     FTransform BuildLayoutTransform(const FVector& LayoutOrigin, const FRotator& LayoutRotation, const FVector& RelativeOffset, float AdditionalYaw = 0.0f) const;
 
     template <typename TActorClass>
@@ -250,10 +253,23 @@ private:
     UPROPERTY(EditAnywhere, Category = "KemSUinVR|Auditorium")
     FName AuditoriumSpawnTag = TEXT("Kem_Auditorium_Spawn");
 
+    UPROPERTY(EditAnywhere, Category = "KemSUinVR|Auditorium")
+    FVector VRAuditoriumSpawnOffset = FVector(0.0f, 0.0f, 140.0f);
+
+    UPROPERTY(EditAnywhere, Category = "KemSUinVR|Auditorium")
+    FName FixedVRSpawnMapName = TEXT("3_Block");
+
+    UPROPERTY(EditAnywhere, Category = "KemSUinVR|Auditorium")
+    FVector FixedVRSpawnLocation = FVector(1072.0f, 2062.0f, -40.0f);
+
+    UPROPERTY(EditAnywhere, Category = "KemSUinVR|Auditorium")
+    FRotator FixedVRSpawnRotation = FRotator::ZeroRotator;
+
     bool bLocalLayoutInitialized = false;
     bool bLocalAuditoriumSpawnApplied = false;
     float ProxyRefreshAccumulator = 0.0f;
     TWeakObjectPtr<APawn> LastLayoutPawn;
+    TWeakObjectPtr<APawn> LastVRInteractorPawn;
     TSet<TWeakObjectPtr<APawn>> AppliedAuditoriumSpawns;
 
     UPROPERTY(Transient)

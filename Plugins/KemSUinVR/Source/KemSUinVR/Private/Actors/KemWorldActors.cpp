@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Core/KemRoomSubsystem.h"
+#include "Interaction/KemVRWidgetInteractorComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/GameStateBase.h"
@@ -16,6 +17,7 @@
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/Pawn.h"
 #include "IXRTrackingSystem.h"
+#include "Misc/PackageName.h"
 #include "UI/KemWidgets.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -538,6 +540,7 @@ void AKemClassroomBootstrapActor::Tick(float DeltaSeconds)
     }
 
     EnsureLocalPlayerControlMode();
+    EnsureLocalVRWidgetInteractor();
     TeleportLocalPawnToTaggedSpawnIfNeeded();
     EnsureLocalLayoutInitialized();
 }
@@ -576,7 +579,7 @@ void AKemClassroomBootstrapActor::EnsureAuditoriumSpawnsAssigned()
         }
 
         const int32 SpawnIndex = ResolveSpawnIndexForPawn(PlayerPawn);
-        const FTransform SpawnTransform = BuildAuditoriumSpawnTransform(SpawnIndex, SpawnTransforms);
+        const FTransform SpawnTransform = BuildAuditoriumSpawnTransform(PlayerPawn, SpawnIndex, SpawnTransforms);
         PlayerPawn->SetActorLocationAndRotation(SpawnTransform.GetLocation(), SpawnTransform.Rotator());
         AppliedAuditoriumSpawns.Add(PlayerPawn);
 
@@ -603,7 +606,7 @@ void AKemClassroomBootstrapActor::TeleportLocalPawnToTaggedSpawnIfNeeded()
     }
 
     const int32 SpawnIndex = ResolveSpawnIndexForPawn(PlayerPawn);
-    const FTransform SpawnTransform = BuildAuditoriumSpawnTransform(SpawnIndex, CollectAuditoriumSpawnTransforms());
+    const FTransform SpawnTransform = BuildAuditoriumSpawnTransform(PlayerPawn, SpawnIndex, CollectAuditoriumSpawnTransforms());
     PlayerPawn->SetActorLocationAndRotation(SpawnTransform.GetLocation(), SpawnTransform.Rotator());
     bLocalAuditoriumSpawnApplied = true;
 
@@ -720,6 +723,35 @@ void AKemClassroomBootstrapActor::EnsureLocalPlayerControlMode()
     }
 }
 
+void AKemClassroomBootstrapActor::EnsureLocalVRWidgetInteractor()
+{
+    APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    APawn* PlayerPawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+    if (!PlayerPawn || !PlayerPawn->IsLocallyControlled() || PlayerPawn->IsA<AKemDesktopCharacter>())
+    {
+        LastVRInteractorPawn = nullptr;
+        return;
+    }
+
+    if (LastVRInteractorPawn.Get() == PlayerPawn && PlayerPawn->FindComponentByClass<UKemVRWidgetInteractorComponent>())
+    {
+        return;
+    }
+
+    if (!PlayerPawn->FindComponentByClass<UKemVRWidgetInteractorComponent>())
+    {
+        UKemVRWidgetInteractorComponent* VRWidgetInteractor = NewObject<UKemVRWidgetInteractorComponent>(PlayerPawn, TEXT("KemVRWidgetInteractor"));
+        if (VRWidgetInteractor)
+        {
+            PlayerPawn->AddInstanceComponent(VRWidgetInteractor);
+            VRWidgetInteractor->RegisterComponent();
+            UE_LOG(LogTemp, Log, TEXT("KemSUinVR: Attached VR widget interactor to pawn %s."), *PlayerPawn->GetName());
+        }
+    }
+
+    LastVRInteractorPawn = PlayerPawn;
+}
+
 bool AKemClassroomBootstrapActor::ShouldUseDesktopFallback() const
 {
     if (!GEngine || !GEngine->XRSystem.IsValid())
@@ -831,8 +863,14 @@ TArray<FTransform> AKemClassroomBootstrapActor::CollectAuditoriumSpawnTransforms
     return SpawnTransforms;
 }
 
-FTransform AKemClassroomBootstrapActor::BuildAuditoriumSpawnTransform(int32 SpawnIndex, const TArray<FTransform>& SpawnTransforms) const
+FTransform AKemClassroomBootstrapActor::BuildAuditoriumSpawnTransform(const APawn* Pawn, int32 SpawnIndex, const TArray<FTransform>& SpawnTransforms) const
 {
+    FTransform MapSpecificTransform;
+    if (TryBuildMapSpecificAuditoriumSpawnTransform(Pawn, SpawnIndex, MapSpecificTransform))
+    {
+        return MapSpecificTransform;
+    }
+
     if (SpawnTransforms.Num() == 0)
     {
         return GetActorTransform();
@@ -843,7 +881,12 @@ FTransform AKemClassroomBootstrapActor::BuildAuditoriumSpawnTransform(int32 Spaw
 
     if (SafeSpawnIndex < SpawnTransforms.Num())
     {
-        return BaseTransform;
+        FTransform AdjustedTransform = BaseTransform;
+        if (Pawn && !Pawn->IsA<AKemDesktopCharacter>())
+        {
+            AdjustedTransform.AddToTranslation(VRAuditoriumSpawnOffset);
+        }
+        return AdjustedTransform;
     }
 
     const int32 OverflowIndex = SafeSpawnIndex - SpawnTransforms.Num() + 1;
@@ -854,7 +897,62 @@ FTransform AKemClassroomBootstrapActor::BuildAuditoriumSpawnTransform(int32 Spaw
 
     FTransform AdjustedTransform = BaseTransform;
     AdjustedTransform.AddToTranslation(Offset);
+    if (Pawn && !Pawn->IsA<AKemDesktopCharacter>())
+    {
+        AdjustedTransform.AddToTranslation(VRAuditoriumSpawnOffset);
+    }
     return AdjustedTransform;
+}
+
+bool AKemClassroomBootstrapActor::TryBuildMapSpecificAuditoriumSpawnTransform(const APawn* Pawn, int32 SpawnIndex, FTransform& OutTransform) const
+{
+    if (!Pawn || Pawn->IsA<AKemDesktopCharacter>() || !GetWorld())
+    {
+        return false;
+    }
+
+    FString MapName = GetWorld()->GetMapName();
+    const FString PIEPrefix = TEXT("UEDPIE_");
+    if (MapName.StartsWith(PIEPrefix))
+    {
+        int32 PrefixEndIndex = INDEX_NONE;
+        if (MapName.FindChar(TEXT('_'), PrefixEndIndex))
+        {
+            const int32 SecondUnderscoreIndex = MapName.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromStart, PrefixEndIndex + 1);
+            if (SecondUnderscoreIndex != INDEX_NONE && SecondUnderscoreIndex + 1 < MapName.Len())
+            {
+                MapName.RightChopInline(SecondUnderscoreIndex + 1, EAllowShrinking::No);
+            }
+        }
+    }
+
+    const FString ShortMapName = FPackageName::GetShortName(MapName);
+    if (!ShortMapName.Equals(FixedVRSpawnMapName.ToString(), ESearchCase::IgnoreCase))
+    {
+        return false;
+    }
+
+    FTransform BaseTransform(FixedVRSpawnRotation, FixedVRSpawnLocation, FVector::OneVector);
+    if (SpawnIndex <= 0)
+    {
+        OutTransform = BaseTransform;
+        UE_LOG(LogTemp, Log, TEXT("KemSUinVR: Using fixed VR spawn on map %s for pawn %s at %s."),
+            *ShortMapName,
+            *Pawn->GetName(),
+            *OutTransform.GetLocation().ToCompactString());
+        return true;
+    }
+
+    const int32 PairIndex = (SpawnIndex + 1) / 2;
+    const float Direction = (SpawnIndex % 2 == 1) ? 1.0f : -1.0f;
+    const float LateralOffset = 140.0f * PairIndex * Direction;
+    BaseTransform.AddToTranslation(BaseTransform.GetRotation().GetRightVector() * LateralOffset);
+    OutTransform = BaseTransform;
+    UE_LOG(LogTemp, Log, TEXT("KemSUinVR: Using fixed VR spawn with offset on map %s for pawn %s at %s."),
+        *ShortMapName,
+        *Pawn->GetName(),
+        *OutTransform.GetLocation().ToCompactString());
+    return true;
 }
 
 FTransform AKemClassroomBootstrapActor::BuildLayoutTransform(const FVector& LayoutOrigin, const FRotator& LayoutRotation, const FVector& RelativeOffset, float AdditionalYaw) const
