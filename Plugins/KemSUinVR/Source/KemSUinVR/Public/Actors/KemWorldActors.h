@@ -6,6 +6,7 @@
 #include "KemWorldActors.generated.h"
 
 class UKemParticipantModeratorWidget;
+class AKemDrawingBoardActor;
 class UBoxComponent;
 class UPrimitiveComponent;
 class UStaticMeshComponent;
@@ -71,6 +72,15 @@ public:
 };
 
 UCLASS()
+class KEMSUINVR_API AKemReturnToLobbyActor : public AKemWidgetPanelActorBase
+{
+    GENERATED_BODY()
+
+public:
+    AKemReturnToLobbyActor();
+};
+
+UCLASS()
 class KEMSUINVR_API AKemTeacherControlPanelActor : public AKemWidgetPanelActorBase
 {
     GENERATED_BODY()
@@ -78,6 +88,26 @@ class KEMSUINVR_API AKemTeacherControlPanelActor : public AKemWidgetPanelActorBa
 public:
     AKemTeacherControlPanelActor();
     virtual void Tick(float DeltaSeconds) override;
+};
+
+UCLASS()
+class KEMSUINVR_API AKemDrawingBoardControlPanelActor : public AKemWidgetPanelActorBase
+{
+    GENERATED_BODY()
+
+public:
+    AKemDrawingBoardControlPanelActor();
+
+protected:
+    virtual void BeginPlay() override;
+    virtual void OnConstruction(const FTransform& Transform) override;
+
+private:
+    void BindNearestBoard();
+
+private:
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "KemSUinVR|Drawing Board", meta = (AllowPrivateAccess = "true"))
+    TObjectPtr<AKemDrawingBoardActor> TargetBoard;
 };
 
 UCLASS()
@@ -224,6 +254,7 @@ private:
     void EnsurePlayerControlProxies();
     void EnsureLocalPlayerControlMode();
     void EnsureLocalVRWidgetInteractor();
+    void EnsureLocalDrawingBoardInteractor();
     bool ShouldUseDesktopFallback() const;
     int32 ResolveSpawnIndexForPawn(const APawn* Pawn) const;
     TArray<FTransform> CollectAuditoriumSpawnTransforms() const;
@@ -270,6 +301,7 @@ private:
     float ProxyRefreshAccumulator = 0.0f;
     TWeakObjectPtr<APawn> LastLayoutPawn;
     TWeakObjectPtr<APawn> LastVRInteractorPawn;
+    TWeakObjectPtr<APawn> LastDrawingBoardInteractorPawn;
     TSet<TWeakObjectPtr<APawn>> AppliedAuditoriumSpawns;
 
     UPROPERTY(Transient)

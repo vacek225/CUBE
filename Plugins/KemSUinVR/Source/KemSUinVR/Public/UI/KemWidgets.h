@@ -14,6 +14,7 @@ class UTextBlock;
 class UUniformGridPanel;
 class UVerticalBox;
 class UWebBrowser;
+class AKemDrawingBoardActor;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKemActionClickedSignature, const FString&, ActionId);
 
@@ -123,6 +124,44 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> CodeText;
+};
+
+UCLASS()
+class KEMSUINVR_API UKemReturnToLobbyWidget : public UKemPanelWidgetBase
+{
+    GENERATED_BODY()
+
+protected:
+    virtual void BuildUI() override;
+
+private:
+    UFUNCTION()
+    void HandleAction(const FString& ActionId);
+};
+
+UCLASS()
+class KEMSUINVR_API UKemDrawingBoardControlWidget : public UKemPanelWidgetBase
+{
+    GENERATED_BODY()
+
+public:
+    void SetTargetBoard(AKemDrawingBoardActor* InTargetBoard);
+
+protected:
+    virtual void BuildUI() override;
+
+private:
+    void RefreshStatusText();
+
+    UFUNCTION()
+    void HandleAction(const FString& ActionId);
+
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<AKemDrawingBoardActor> TargetBoard;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> StatusText;
 };
 
 UCLASS()

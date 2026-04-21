@@ -1,6 +1,7 @@
 #include "UI/KemWidgets.h"
 
 #include "Actors/KemClassroomStateActor.h"
+#include "Actors/KemDrawingBoardActor.h"
 #include "Actors/KemWorldActors.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -456,6 +457,161 @@ void UKemRoomCodeWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 UKemRoomSubsystem* UKemRoomCodeWidget::GetRoomSubsystem() const
 {
     return GetGameInstance() ? GetGameInstance()->GetSubsystem<UKemRoomSubsystem>() : nullptr;
+}
+
+void UKemReturnToLobbyWidget::BuildUI()
+{
+    UBorder* RootBorder = CreatePanelBorder(FLinearColor(0.38f, 0.16f, 0.16f, 0.52f));
+    UVerticalBox* RootBox = CreateVerticalBox();
+    RootBorder->SetContent(RootBox);
+    WidgetTree->RootWidget = RootBorder;
+
+    if (UVerticalBoxSlot* VBoxSlot = RootBox->AddChildToVerticalBox(CreateTextBlock(TEXT("Navigation"), 24)))
+    {
+        VBoxSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+    }
+
+    if (UVerticalBoxSlot* VBoxSlot = RootBox->AddChildToVerticalBox(CreateTextBlock(TEXT("Leave the auditorium and go back to Lobby."), 15, FLinearColor(0.95f, 0.88f, 0.88f, 1.0f))))
+    {
+        VBoxSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 14.0f));
+    }
+
+    UKemActionButton* ReturnButton = CreateActionButton(TEXT("Return To Lobby"), TEXT("return_to_lobby"));
+    ReturnButton->OnKemActionClicked.AddDynamic(this, &UKemReturnToLobbyWidget::HandleAction);
+    RootBox->AddChildToVerticalBox(ReturnButton);
+}
+
+void UKemReturnToLobbyWidget::HandleAction(const FString& ActionId)
+{
+    if (ActionId != TEXT("return_to_lobby"))
+    {
+        return;
+    }
+
+    if (UKemRoomSubsystem* RoomSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKemRoomSubsystem>() : nullptr)
+    {
+        RoomSubsystem->LeaveCurrentRoom();
+    }
+}
+
+void UKemDrawingBoardControlWidget::SetTargetBoard(AKemDrawingBoardActor* InTargetBoard)
+{
+    TargetBoard = InTargetBoard;
+    RefreshStatusText();
+}
+
+void UKemDrawingBoardControlWidget::BuildUI()
+{
+    UBorder* RootBorder = CreatePanelBorder(FLinearColor(0.14f, 0.22f, 0.18f, 0.56f));
+    UVerticalBox* RootBox = CreateVerticalBox();
+    RootBorder->SetContent(RootBox);
+    WidgetTree->RootWidget = RootBorder;
+
+    if (UVerticalBoxSlot* VBoxSlot = RootBox->AddChildToVerticalBox(CreateTextBlock(TEXT("Drawing Board"), 26)))
+    {
+        VBoxSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+    }
+
+    if (UVerticalBoxSlot* VBoxSlot = RootBox->AddChildToVerticalBox(CreateTextBlock(TEXT("PC: hold LMB over the board. VR: hold right trigger and point at the board."), 16, FLinearColor(0.85f, 0.93f, 0.88f, 1.0f))))
+    {
+        VBoxSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 14.0f));
+    }
+
+    StatusText = CreateTextBlock(TEXT("Board not linked."), 16, FLinearColor(0.94f, 0.94f, 0.82f, 1.0f));
+    if (UVerticalBoxSlot* VBoxSlot = RootBox->AddChildToVerticalBox(StatusText))
+    {
+        VBoxSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 16.0f));
+    }
+
+    const TArray<TPair<FString, FString>> Actions = {
+        {TEXT("Black"), TEXT("color_black")},
+        {TEXT("Blue"), TEXT("color_blue")},
+        {TEXT("Red"), TEXT("color_red")},
+        {TEXT("Green"), TEXT("color_green")},
+        {TEXT("Thin Brush"), TEXT("size_small")},
+        {TEXT("Medium Brush"), TEXT("size_medium")},
+        {TEXT("Thick Brush"), TEXT("size_large")},
+        {TEXT("Clear Board"), TEXT("clear")}
+    };
+
+    for (const TPair<FString, FString>& Action : Actions)
+    {
+        UKemActionButton* Button = CreateActionButton(Action.Key, Action.Value);
+        Button->OnKemActionClicked.AddDynamic(this, &UKemDrawingBoardControlWidget::HandleAction);
+        if (UVerticalBoxSlot* VBoxSlot = RootBox->AddChildToVerticalBox(Button))
+        {
+            VBoxSlot->SetPadding(FMargin(0.0f, 6.0f));
+        }
+    }
+
+    RefreshStatusText();
+}
+
+void UKemDrawingBoardControlWidget::RefreshStatusText()
+{
+    if (!StatusText)
+    {
+        return;
+    }
+
+    if (!TargetBoard)
+    {
+        StatusText->SetText(FText::FromString(TEXT("Board not linked.")));
+        return;
+    }
+
+    const FLinearColor BrushColor = TargetBoard->GetBrushColor();
+    const FString Summary = FString::Printf(
+        TEXT("Brush size: %.0f | Color RGB: %.2f / %.2f / %.2f"),
+        TargetBoard->GetBrushSize(),
+        BrushColor.R,
+        BrushColor.G,
+        BrushColor.B);
+    StatusText->SetText(FText::FromString(Summary));
+}
+
+void UKemDrawingBoardControlWidget::HandleAction(const FString& ActionId)
+{
+    if (!TargetBoard)
+    {
+        RefreshStatusText();
+        return;
+    }
+
+    if (ActionId == TEXT("clear"))
+    {
+        TargetBoard->ClearBoard();
+    }
+    else if (ActionId == TEXT("size_small"))
+    {
+        TargetBoard->SetBrushSize(4.0f);
+    }
+    else if (ActionId == TEXT("size_medium"))
+    {
+        TargetBoard->SetBrushSize(8.0f);
+    }
+    else if (ActionId == TEXT("size_large"))
+    {
+        TargetBoard->SetBrushSize(14.0f);
+    }
+    else if (ActionId == TEXT("color_black"))
+    {
+        TargetBoard->SetBrushColor(FLinearColor::Black);
+    }
+    else if (ActionId == TEXT("color_blue"))
+    {
+        TargetBoard->SetBrushColor(FLinearColor(0.04f, 0.28f, 0.85f, 1.0f));
+    }
+    else if (ActionId == TEXT("color_red"))
+    {
+        TargetBoard->SetBrushColor(FLinearColor(0.86f, 0.12f, 0.12f, 1.0f));
+    }
+    else if (ActionId == TEXT("color_green"))
+    {
+        TargetBoard->SetBrushColor(FLinearColor(0.12f, 0.65f, 0.22f, 1.0f));
+    }
+
+    RefreshStatusText();
 }
 
 void UKemTeacherControlWidget::BuildUI()

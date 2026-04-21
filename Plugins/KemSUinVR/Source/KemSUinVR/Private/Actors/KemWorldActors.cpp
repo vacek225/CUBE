@@ -2,12 +2,14 @@
 
 #include "Actors/KemClassroomStateActor.h"
 #include "Actors/KemDesktopCharacter.h"
+#include "Actors/KemDrawingBoardActor.h"
 #include "Actors/KemPlayerControlProxy.h"
 #include "Algo/Sort.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Core/KemRoomSubsystem.h"
+#include "Interaction/KemDrawingBoardInteractionComponent.h"
 #include "Interaction/KemVRWidgetInteractorComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -27,6 +29,31 @@ const FName KemScreenResizeTag(TEXT("Kem.Screen.Resize"));
 const FName KemScreenMoveTag(TEXT("Kem.Screen.Move"));
 const FName KemScreenCloseTag(TEXT("Kem.Screen.Close"));
 const FName KemScreenCopyTag(TEXT("Kem.Screen.Copy"));
+
+bool IsCurrentMapNamed(const UWorld* World, const FString& TargetMapName)
+{
+    if (!World)
+    {
+        return false;
+    }
+
+    FString MapName = World->GetMapName();
+    const FString PIEPrefix = TEXT("UEDPIE_");
+    if (MapName.StartsWith(PIEPrefix))
+    {
+        int32 PrefixEndIndex = INDEX_NONE;
+        if (MapName.FindChar(TEXT('_'), PrefixEndIndex))
+        {
+            const int32 SecondUnderscoreIndex = MapName.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromStart, PrefixEndIndex + 1);
+            if (SecondUnderscoreIndex != INDEX_NONE && SecondUnderscoreIndex + 1 < MapName.Len())
+            {
+                MapName.RightChopInline(SecondUnderscoreIndex + 1, EAllowShrinking::No);
+            }
+        }
+    }
+
+    return FPackageName::GetShortName(MapName).Equals(TargetMapName, ESearchCase::IgnoreCase);
+}
 
 void ConfigureInvisibleHandleTrigger(UBoxComponent* TriggerComponent)
 {
@@ -128,6 +155,76 @@ void AKemRoomCodeDisplayActor::Tick(float DeltaSeconds)
     if (UKemRoomSubsystem* RoomSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKemRoomSubsystem>() : nullptr)
     {
         SetActorHiddenInGame(!RoomSubsystem->IsHost());
+    }
+}
+
+AKemReturnToLobbyActor::AKemReturnToLobbyActor()
+{
+    bFaceLocalPlayer = true;
+    WidgetComponent->SetWidgetClass(UKemReturnToLobbyWidget::StaticClass());
+    WidgetComponent->SetDrawSize(FVector2D(640.0f, 260.0f));
+    SetActorScale3D(FVector(0.08f));
+}
+
+AKemDrawingBoardControlPanelActor::AKemDrawingBoardControlPanelActor()
+{
+    bFaceLocalPlayer = true;
+    WidgetComponent->SetWidgetClass(UKemDrawingBoardControlWidget::StaticClass());
+    WidgetComponent->SetDrawSize(FVector2D(560.0f, 980.0f));
+    SetActorScale3D(FVector(0.08f));
+}
+
+void AKemDrawingBoardControlPanelActor::BeginPlay()
+{
+    Super::BeginPlay();
+    BindNearestBoard();
+}
+
+void AKemDrawingBoardControlPanelActor::OnConstruction(const FTransform& Transform)
+{
+    Super::OnConstruction(Transform);
+    BindNearestBoard();
+}
+
+void AKemDrawingBoardControlPanelActor::BindNearestBoard()
+{
+    if (!GetWorld())
+    {
+        return;
+    }
+
+    AKemDrawingBoardActor* ResolvedBoard = TargetBoard;
+    if (!ResolvedBoard)
+    {
+        float BestDistanceSquared = TNumericLimits<float>::Max();
+        for (TActorIterator<AKemDrawingBoardActor> It(GetWorld()); It; ++It)
+        {
+            AKemDrawingBoardActor* Candidate = *It;
+            if (!Candidate)
+            {
+                continue;
+            }
+
+            const float DistanceSquared = FVector::DistSquared(Candidate->GetActorLocation(), GetActorLocation());
+            if (DistanceSquared < BestDistanceSquared)
+            {
+                BestDistanceSquared = DistanceSquared;
+                ResolvedBoard = Candidate;
+            }
+        }
+
+        TargetBoard = ResolvedBoard;
+    }
+
+    if (!WidgetComponent)
+    {
+        return;
+    }
+
+    WidgetComponent->InitWidget();
+    if (UKemDrawingBoardControlWidget* ControlWidget = Cast<UKemDrawingBoardControlWidget>(WidgetComponent->GetWidget()))
+    {
+        ControlWidget->SetTargetBoard(ResolvedBoard);
     }
 }
 
@@ -541,6 +638,7 @@ void AKemClassroomBootstrapActor::Tick(float DeltaSeconds)
 
     EnsureLocalPlayerControlMode();
     EnsureLocalVRWidgetInteractor();
+    EnsureLocalDrawingBoardInteractor();
     TeleportLocalPawnToTaggedSpawnIfNeeded();
     EnsureLocalLayoutInitialized();
 }
@@ -619,7 +717,8 @@ void AKemClassroomBootstrapActor::EnsureLocalLayoutInitialized()
 {
     APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     APawn* PlayerPawn = PlayerController ? PlayerController->GetPawn() : nullptr;
-    if (!PlayerController || !PlayerPawn)
+    UKemRoomSubsystem* RoomSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKemRoomSubsystem>() : nullptr;
+    if (!PlayerController || !PlayerPawn || !RoomSubsystem || !RoomSubsystem->GetCurrentRoomInfo().bIsInRoom)
     {
         return;
     }
@@ -750,6 +849,35 @@ void AKemClassroomBootstrapActor::EnsureLocalVRWidgetInteractor()
     }
 
     LastVRInteractorPawn = PlayerPawn;
+}
+
+void AKemClassroomBootstrapActor::EnsureLocalDrawingBoardInteractor()
+{
+    APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    APawn* PlayerPawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+    if (!PlayerPawn || !PlayerPawn->IsLocallyControlled())
+    {
+        LastDrawingBoardInteractorPawn = nullptr;
+        return;
+    }
+
+    if (LastDrawingBoardInteractorPawn.Get() == PlayerPawn && PlayerPawn->FindComponentByClass<UKemDrawingBoardInteractionComponent>())
+    {
+        return;
+    }
+
+    if (!PlayerPawn->FindComponentByClass<UKemDrawingBoardInteractionComponent>())
+    {
+        UKemDrawingBoardInteractionComponent* DrawingBoardInteractor = NewObject<UKemDrawingBoardInteractionComponent>(PlayerPawn, TEXT("KemDrawingBoardInteractor"));
+        if (DrawingBoardInteractor)
+        {
+            PlayerPawn->AddInstanceComponent(DrawingBoardInteractor);
+            DrawingBoardInteractor->RegisterComponent();
+            UE_LOG(LogTemp, Log, TEXT("KemSUinVR: Attached drawing board interactor to pawn %s."), *PlayerPawn->GetName());
+        }
+    }
+
+    LastDrawingBoardInteractorPawn = PlayerPawn;
 }
 
 bool AKemClassroomBootstrapActor::ShouldUseDesktopFallback() const
@@ -911,27 +1039,13 @@ bool AKemClassroomBootstrapActor::TryBuildMapSpecificAuditoriumSpawnTransform(co
         return false;
     }
 
-    FString MapName = GetWorld()->GetMapName();
-    const FString PIEPrefix = TEXT("UEDPIE_");
-    if (MapName.StartsWith(PIEPrefix))
-    {
-        int32 PrefixEndIndex = INDEX_NONE;
-        if (MapName.FindChar(TEXT('_'), PrefixEndIndex))
-        {
-            const int32 SecondUnderscoreIndex = MapName.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromStart, PrefixEndIndex + 1);
-            if (SecondUnderscoreIndex != INDEX_NONE && SecondUnderscoreIndex + 1 < MapName.Len())
-            {
-                MapName.RightChopInline(SecondUnderscoreIndex + 1, EAllowShrinking::No);
-            }
-        }
-    }
-
-    const FString ShortMapName = FPackageName::GetShortName(MapName);
-    if (!ShortMapName.Equals(FixedVRSpawnMapName.ToString(), ESearchCase::IgnoreCase))
+    const FString TargetMapName = FixedVRSpawnMapName.ToString();
+    if (!IsCurrentMapNamed(GetWorld(), TargetMapName))
     {
         return false;
     }
 
+    const FString ShortMapName = TargetMapName;
     FTransform BaseTransform(FixedVRSpawnRotation, FixedVRSpawnLocation, FVector::OneVector);
     if (SpawnIndex <= 0)
     {
