@@ -130,7 +130,7 @@ bool AKemDrawingBoardActor::ResolveHitToBoardUV(const FHitResult& Hit, FVector2D
     {
         OutBoardUV = FVector2D(
             FMath::Clamp(CollisionUV.X, 0.0f, 1.0f),
-            1.0f - FMath::Clamp(CollisionUV.Y, 0.0f, 1.0f));
+            FMath::Clamp(CollisionUV.Y, 0.0f, 1.0f));
         return true;
     }
 
@@ -147,7 +147,7 @@ bool AKemDrawingBoardActor::ResolveHitToBoardUV(const FHitResult& Hit, FVector2D
     }
 
     const float U = (LocalHit.X - LocalMin.X) / WidthRange;
-    const float V = 1.0f - ((LocalHit.Y - LocalMin.Y) / HeightRange);
+    const float V = (LocalHit.Y - LocalMin.Y) / HeightRange;
     if (U < 0.0f || U > 1.0f || V < 0.0f || V > 1.0f)
     {
         return false;
@@ -177,7 +177,7 @@ bool AKemDrawingBoardActor::ResolveWorldPointToBoardUV(const FVector& WorldPoint
     }
 
     const float U = (LocalPoint.X - LocalMin.X) / WidthRange;
-    const float V = 1.0f - ((LocalPoint.Y - LocalMin.Y) / HeightRange);
+    const float V = (LocalPoint.Y - LocalMin.Y) / HeightRange;
     if (U < 0.0f || U > 1.0f || V < 0.0f || V > 1.0f)
     {
         return false;

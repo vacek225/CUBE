@@ -21,14 +21,11 @@ public:
     virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
-    void EnsureInputBindings();
     void ResolveVRDrawInputKey();
     void RefreshMotionControllers();
     void UpdateDesktopDrawing();
     void UpdateVRDrawing();
     bool IsVRDrawInputActive(APlayerController* PlayerController);
-    void HandleVRDrawPressed();
-    void HandleVRDrawReleased();
     bool TraceBoardFromCursorOrView(FHitResult& OutHit) const;
     bool TraceBoardFromMotionController(FHitResult& OutHit) const;
     FVector GetVRTraceStart() const;
@@ -39,9 +36,6 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UInputAction> VRDrawPressedAction;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UInputAction> VRDrawReleasedAction;
 
     UPROPERTY(Transient)
     TObjectPtr<UInputMappingContext> VRMenuMappingContext;
@@ -74,14 +68,12 @@ private:
     float VRTraceStartOffset = 8.0f;
 
     UPROPERTY(EditAnywhere, Category = "KemSUinVR|Drawing Board")
-    float VRDrawPressThreshold = 0.2f;
+    float VRDrawPressThreshold = 0.55f;
 
     UPROPERTY(EditAnywhere, Category = "KemSUinVR|Drawing Board")
-    float VRDrawReleaseThreshold = 0.1f;
+    float VRDrawReleaseThreshold = 0.15f;
 
-    bool bInputsBound = false;
     bool bDesktopDrawDownLastFrame = false;
-    bool bVRDrawPressed = false;
     bool bVRDrawInputActive = false;
     FKey VRDrawInputKey;
 };

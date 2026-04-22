@@ -2,7 +2,7 @@
 
 #include "Actors/KemDesktopCharacter.h"
 #include "Actors/KemDrawingBoardActor.h"
-#include "EnhancedInputComponent.h"
+#include "EnhancedPlayerInput.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "GameFramework/Pawn.h"
@@ -14,7 +14,6 @@
 namespace
 {
 const TCHAR* VRDrawPressedActionPath = TEXT("/Game/XRFramework/Input/Actions/IA_Menu_Interact_Right_Pressed.IA_Menu_Interact_Right_Pressed");
-const TCHAR* VRDrawReleasedActionPath = TEXT("/Game/XRFramework/Input/Actions/IA_Menu_Interact_Right_Released.IA_Menu_Interact_Right_Released");
 const TCHAR* VRMenuMappingContextPath = TEXT("/Game/XRFramework/Input/IMC_Menu.IMC_Menu");
 const TCHAR* VRDefaultMappingContextPath = TEXT("/Game/XRFramework/Input/IMC_Default.IMC_Default");
 const TCHAR* VRWeaponRightMappingContextPath = TEXT("/Game/XRFramework/Input/IMC_Weapon_Right.IMC_Weapon_Right");
@@ -48,28 +47,6 @@ float GetInputKeyStrength(APlayerController* PlayerController, const FKey& Key)
         PlayerController->GetInputAnalogKeyState(Key));
 }
 
-bool IsFallbackVRDrawInputActive(APlayerController* PlayerController)
-{
-    static const FKey CandidateKeys[] = {
-        MakeInputKey(TEXT("OculusTouch_Right_Trigger")),
-        MakeInputKey(TEXT("OculusTouch_Right_Trigger_Axis")),
-        MakeInputKey(TEXT("ValveIndex_Right_Trigger_Axis")),
-        MakeInputKey(TEXT("Vive_Right_Trigger_Axis")),
-        MakeInputKey(TEXT("MixedReality_Right_Trigger_Axis")),
-        MakeInputKey(TEXT("Gamepad_RightTriggerAxis"))
-    };
-
-    for (const FKey& CandidateKey : CandidateKeys)
-    {
-        if (IsInputKeyActive(PlayerController, CandidateKey))
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 float GetFallbackVRDrawInputStrength(APlayerController* PlayerController)
 {
     static const FKey CandidateKeys[] = {
@@ -89,6 +66,22 @@ float GetFallbackVRDrawInputStrength(APlayerController* PlayerController)
 
     return MaxStrength;
 }
+
+float GetVRDrawActionStrength(APlayerController* PlayerController, const UInputAction* Action)
+{
+    if (!PlayerController || !Action)
+    {
+        return 0.0f;
+    }
+
+    const UEnhancedPlayerInput* EnhancedPlayerInput = Cast<UEnhancedPlayerInput>(PlayerController->PlayerInput);
+    if (!EnhancedPlayerInput)
+    {
+        return 0.0f;
+    }
+
+    return EnhancedPlayerInput->GetActionValue(Action).GetMagnitude();
+}
 }
 
 UKemDrawingBoardInteractionComponent::UKemDrawingBoardInteractionComponent()
@@ -96,18 +89,12 @@ UKemDrawingBoardInteractionComponent::UKemDrawingBoardInteractionComponent()
     PrimaryComponentTick.bCanEverTick = true;
 
     static ConstructorHelpers::FObjectFinder<UInputAction> DrawPressedActionAsset(VRDrawPressedActionPath);
-    static ConstructorHelpers::FObjectFinder<UInputAction> DrawReleasedActionAsset(VRDrawReleasedActionPath);
     static ConstructorHelpers::FObjectFinder<UInputMappingContext> MenuMappingContextAsset(VRMenuMappingContextPath);
     static ConstructorHelpers::FObjectFinder<UInputMappingContext> DefaultMappingContextAsset(VRDefaultMappingContextPath);
     static ConstructorHelpers::FObjectFinder<UInputMappingContext> WeaponRightMappingContextAsset(VRWeaponRightMappingContextPath);
     if (DrawPressedActionAsset.Succeeded())
     {
         VRDrawPressedAction = DrawPressedActionAsset.Object;
-    }
-
-    if (DrawReleasedActionAsset.Succeeded())
-    {
-        VRDrawReleasedAction = DrawReleasedActionAsset.Object;
     }
 
     if (MenuMappingContextAsset.Succeeded())
@@ -130,7 +117,6 @@ void UKemDrawingBoardInteractionComponent::BeginPlay()
 {
     Super::BeginPlay();
     RefreshMotionControllers();
-    EnsureInputBindings();
     ResolveVRDrawInputKey();
 }
 
@@ -145,37 +131,10 @@ void UKemDrawingBoardInteractionComponent::TickComponent(float DeltaTime, enum E
         return;
     }
 
-    EnsureInputBindings();
     ResolveVRDrawInputKey();
     RefreshMotionControllers();
     UpdateDesktopDrawing();
     UpdateVRDrawing();
-}
-
-void UKemDrawingBoardInteractionComponent::EnsureInputBindings()
-{
-    if (bInputsBound)
-    {
-        return;
-    }
-
-    APawn* OwnerPawn = Cast<APawn>(GetOwner());
-    APlayerController* PlayerController = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr;
-    UEnhancedInputComponent* EnhancedInput = PlayerController ? Cast<UEnhancedInputComponent>(PlayerController->InputComponent) : nullptr;
-    if (!EnhancedInput || !VRDrawPressedAction)
-    {
-        return;
-    }
-
-    EnhancedInput->BindAction(VRDrawPressedAction, ETriggerEvent::Started, this, &UKemDrawingBoardInteractionComponent::HandleVRDrawPressed);
-
-    if (VRDrawReleasedAction)
-    {
-        EnhancedInput->BindAction(VRDrawReleasedAction, ETriggerEvent::Started, this, &UKemDrawingBoardInteractionComponent::HandleVRDrawReleased);
-        EnhancedInput->BindAction(VRDrawReleasedAction, ETriggerEvent::Triggered, this, &UKemDrawingBoardInteractionComponent::HandleVRDrawReleased);
-    }
-
-    bInputsBound = true;
 }
 
 void UKemDrawingBoardInteractionComponent::ResolveVRDrawInputKey()
@@ -363,8 +322,20 @@ void UKemDrawingBoardInteractionComponent::UpdateVRDrawing()
 
 bool UKemDrawingBoardInteractionComponent::IsVRDrawInputActive(APlayerController* PlayerController)
 {
-    (void)PlayerController;
-    return bVRDrawPressed;
+    if (!PlayerController)
+    {
+        bVRDrawInputActive = false;
+        return false;
+    }
+
+    const float ActionInputStrength = GetVRDrawActionStrength(PlayerController, VRDrawPressedAction);
+    const float ResolvedInputStrength = GetInputKeyStrength(PlayerController, VRDrawInputKey);
+    const float FallbackInputStrength = GetFallbackVRDrawInputStrength(PlayerController);
+    const float EffectiveInputStrength = FMath::Max3(ActionInputStrength, ResolvedInputStrength, FallbackInputStrength);
+    const float Threshold = bVRDrawInputActive ? VRDrawReleaseThreshold : VRDrawPressThreshold;
+
+    bVRDrawInputActive = EffectiveInputStrength >= Threshold;
+    return bVRDrawInputActive;
 }
 
 bool UKemDrawingBoardInteractionComponent::TraceBoardFromCursorOrView(FHitResult& OutHit) const
@@ -418,16 +389,6 @@ FVector UKemDrawingBoardInteractionComponent::GetVRTraceDirection() const
     }
 
     return RightGripMotionController ? RightGripMotionController->GetForwardVector().GetSafeNormal() : FVector::ForwardVector;
-}
-
-void UKemDrawingBoardInteractionComponent::HandleVRDrawPressed()
-{
-    bVRDrawPressed = true;
-}
-
-void UKemDrawingBoardInteractionComponent::HandleVRDrawReleased()
-{
-    bVRDrawPressed = false;
 }
 
 void UKemDrawingBoardInteractionComponent::SetActiveBoard(AKemDrawingBoardActor* NewBoard, const FString& DrawerId)
