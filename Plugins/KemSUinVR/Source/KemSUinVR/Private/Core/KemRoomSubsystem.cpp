@@ -10,6 +10,7 @@
 #include "OnlineSubsystem.h"
 #include "OnlineSessionSettings.h"
 #include "SocketSubsystem.h"
+#include "Misc/PackageName.h"
 
 const FName UKemRoomSubsystem::SessionName(TEXT("KemSUinVRSession"));
 const FName UKemRoomSubsystem::RoomCodeKey(TEXT("KEM_ROOM_CODE"));
@@ -17,6 +18,33 @@ const FName UKemRoomSubsystem::AuditoriumKey(TEXT("KEM_AUDITORIUM"));
 const FName UKemRoomSubsystem::HostEndpointKey(TEXT("KEM_HOST_ENDPOINT"));
 
 DEFINE_LOG_CATEGORY_STATIC(LogKemRoomSubsystem, Log, All);
+
+namespace
+{
+FString NormalizeMapPath(const FString& RawMapPath)
+{
+    FString Normalized = RawMapPath;
+    Normalized.TrimStartAndEndInline();
+
+    if (Normalized.IsEmpty())
+    {
+        return FString(TEXT("/Game/VRTemplate/3_Block"));
+    }
+
+    int32 DotIndex = INDEX_NONE;
+    if (Normalized.FindChar(TEXT('.'), DotIndex))
+    {
+        Normalized = Normalized.Left(DotIndex);
+    }
+
+    if (!Normalized.StartsWith(TEXT("/Game/")))
+    {
+        return FString(TEXT("/Game/VRTemplate/3_Block"));
+    }
+
+    return Normalized;
+}
+}
 
 void UKemRoomSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -530,6 +558,18 @@ void UKemRoomSubsystem::HandleCreateSessionComplete(FName InSessionName, bool bW
 
     CurrentRoomInfo = PendingHostedRoomInfo;
     PendingHostedRoomInfo = FKemRoomInfo();
+    CurrentRoomInfo.MapPath = NormalizeMapPath(CurrentRoomInfo.MapPath);
+
+    if (!FPackageName::DoesPackageExist(CurrentRoomInfo.MapPath))
+    {
+        const FString MissingMapPath = CurrentRoomInfo.MapPath;
+        UE_LOG(LogKemRoomSubsystem, Error, TEXT("Host map package does not exist: %s"), *CurrentRoomInfo.MapPath);
+        CurrentRoomInfo = FKemRoomInfo();
+        BroadcastRoomInfo();
+        OnHostOperationFinished.Broadcast(false, FString::Printf(TEXT("Configured map is missing in build: %s"), *MissingMapPath));
+        return;
+    }
+
     bAwaitingTravelBootstrap = true;
     BroadcastRoomInfo();
     OnHostOperationFinished.Broadcast(true, FString::Printf(TEXT("Room created. Code: %s"), *CurrentRoomInfo.RoomCode));

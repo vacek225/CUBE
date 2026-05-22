@@ -10,6 +10,7 @@
 #include "Components/WidgetComponent.h"
 #include "Core/KemRoomSubsystem.h"
 #include "Interaction/KemDrawingBoardInteractionComponent.h"
+#include "Interaction/KemVRGrabInteractionComponent.h"
 #include "Interaction/KemVRWidgetInteractorComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -639,6 +640,7 @@ void AKemClassroomBootstrapActor::Tick(float DeltaSeconds)
     EnsureLocalPlayerControlMode();
     EnsureLocalVRWidgetInteractor();
     EnsureLocalDrawingBoardInteractor();
+    EnsureLocalVRGrabInteractor();
     TeleportLocalPawnToTaggedSpawnIfNeeded();
     EnsureLocalLayoutInitialized();
 }
@@ -878,6 +880,35 @@ void AKemClassroomBootstrapActor::EnsureLocalDrawingBoardInteractor()
     }
 
     LastDrawingBoardInteractorPawn = PlayerPawn;
+}
+
+void AKemClassroomBootstrapActor::EnsureLocalVRGrabInteractor()
+{
+    APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    APawn* PlayerPawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+    if (!PlayerPawn || !PlayerPawn->IsLocallyControlled() || PlayerPawn->IsA<AKemDesktopCharacter>())
+    {
+        LastVRGrabInteractorPawn = nullptr;
+        return;
+    }
+
+    if (LastVRGrabInteractorPawn.Get() == PlayerPawn && PlayerPawn->FindComponentByClass<UKemVRGrabInteractionComponent>())
+    {
+        return;
+    }
+
+    if (!PlayerPawn->FindComponentByClass<UKemVRGrabInteractionComponent>())
+    {
+        UKemVRGrabInteractionComponent* VRGrabInteractor = NewObject<UKemVRGrabInteractionComponent>(PlayerPawn, TEXT("KemVRGrabInteractor"));
+        if (VRGrabInteractor)
+        {
+            PlayerPawn->AddInstanceComponent(VRGrabInteractor);
+            VRGrabInteractor->RegisterComponent();
+            UE_LOG(LogTemp, Log, TEXT("KemSUinVR: Attached VR grab interactor to pawn %s."), *PlayerPawn->GetName());
+        }
+    }
+
+    LastVRGrabInteractorPawn = PlayerPawn;
 }
 
 bool AKemClassroomBootstrapActor::ShouldUseDesktopFallback() const

@@ -16,6 +16,7 @@ class AKemLocalLectureScreenActor;
 class APlayerController;
 class APawn;
 class UKemVRWidgetInteractorComponent;
+class UKemVRGrabInteractionComponent;
 
 UENUM(BlueprintType)
 enum class EKemScreenHandleType : uint8
@@ -255,6 +256,7 @@ private:
     void EnsureLocalPlayerControlMode();
     void EnsureLocalVRWidgetInteractor();
     void EnsureLocalDrawingBoardInteractor();
+    void EnsureLocalVRGrabInteractor();
     bool ShouldUseDesktopFallback() const;
     int32 ResolveSpawnIndexForPawn(const APawn* Pawn) const;
     TArray<FTransform> CollectAuditoriumSpawnTransforms() const;
@@ -302,6 +304,7 @@ private:
     TWeakObjectPtr<APawn> LastLayoutPawn;
     TWeakObjectPtr<APawn> LastVRInteractorPawn;
     TWeakObjectPtr<APawn> LastDrawingBoardInteractorPawn;
+    TWeakObjectPtr<APawn> LastVRGrabInteractorPawn;
     TSet<TWeakObjectPtr<APawn>> AppliedAuditoriumSpawns;
 
     UPROPERTY(Transient)
