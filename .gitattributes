@@ -1,0 +1,6 @@
+Builds/Win64_Shipping_Fix_Travel/**/*.ucas filter=lfs diff=lfs merge=lfs -text
+Builds/Win64_Shipping_Fix_Travel/**/*.utoc filter=lfs diff=lfs merge=lfs -text
+Builds/Win64_Shipping_Fix_Travel/**/*.pak filter=lfs diff=lfs merge=lfs -text
+Builds/Win64_Shipping_Fix_Travel/**/*.exe filter=lfs diff=lfs merge=lfs -text
+Builds/Win64_Shipping_Fix_Travel/**/*.dll filter=lfs diff=lfs merge=lfs -text
+Builds/Win64_Shipping_Fix_Travel/**/*.pdb filter=lfs diff=lfs merge=lfs -text
